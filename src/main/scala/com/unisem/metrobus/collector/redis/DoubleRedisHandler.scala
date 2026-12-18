@@ -23,7 +23,8 @@ class DoubleRedisHandler extends RedisHandler {
 			//--------------------------------------------------------------
 			//-- case 1: dev -> gate -> platform
 			//--------------------------------------------------------------
-			case "gate" =>
+			//-- sensorType "T" = gate (SENSOR.SensorType in DB)
+			case "T" =>
 				var shouldSend = false
 				//-- check redis-PLATFORM first and then redis-GATE
 				val platform = jedis.hget(KEY_PREFIX_PLATFORM + record.getKey, PLATFORM_FIELD_NAME)
@@ -52,7 +53,8 @@ class DoubleRedisHandler extends RedisHandler {
 			//--------------------------------------------------------------
 			//-- case 2: dev -> platform -> gate
 			//--------------------------------------------------------------
-			case "platform" =>
+			//-- sensorType "P" = platform (SENSOR.SensorType in DB)
+			case "P" =>
 				var shouldSend = false
 				//-- check redis-GATE first and then redis-PLATFORM
 				val gate = jedis.hget(KEY_PREFIX_GATE + record.getKey, GATE_FIELD_NAME)
