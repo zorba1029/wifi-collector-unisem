@@ -1,5 +1,9 @@
 # collector-stations
 
+![시스템 전체 아키텍처](docs/images/architecture-ko.svg)
+
+*시스템 전체 아키텍처 — 이 프로젝트를 강조 표시했다.*
+
 이스탄불 메트로버스 WiFi 승객 흐름 분석 시스템의 스트림 처리 단계이다. Kafka에서 센서 원본 메시지를 소비하여 단말 단위 레코드로 분해하고, 역 정보를 붙이고, Redis로 중복을 제거한 뒤, analyzer가 사용할 두 개의 Kafka 토픽으로 내보낸다.
 
 English: [README.md](README.md)

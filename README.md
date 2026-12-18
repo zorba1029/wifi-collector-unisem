@@ -1,5 +1,9 @@
 # collector-stations
 
+![Overall system architecture](docs/images/architecture.svg)
+
+*Overall system architecture — this project is highlighted.*
+
 Stream-processing stage of the Istanbul Metrobus Wi-Fi passenger-flow system. It consumes raw sensor messages from Kafka, splits them into one record per detected device, enriches each record with station information, removes duplicates with Redis, and produces the result to two Kafka topics for the analyzer.
 
 한국어: [README-ko.md](README-ko.md)
