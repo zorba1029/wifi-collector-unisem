@@ -152,6 +152,33 @@ Kafka 브로커는 수집용(A, 포트 9092)과 분석용(B, 포트 9093)으로 
 4. **http-receiver의 미사용 코드.** `wifi.data.controller.js` 1,843줄 중 약 280줄만 이 시스템의 코드이고, 나머지는 다른 프로젝트(PacketCyber)의 조회 함수로 라우터에 연결되어 있지 않다.
 5. **설정 파일에 DB 계정 비밀번호가 평문으로 포함되어 있다.** 저장소를 공유하기 전에 분리가 필요하다.
 
+### 4.3 시스템 전체 실행 절차
+
+아래 순서는 각 프로그램이 시작할 때 필요로 하는 것에서 정해진다. 코드와 설정을 근거로 정리한 것이며 실제로 실행해 확인하지는 않았다.
+
+| 순서 | 시작하거나 준비할 것 | 이유 |
+|---|---|---|
+| 1 | Kafka A(:9092)와 `topic-wifi-data-trial`, Kafka B(:9093)와 `topic-analyzer-trial`, `topic-device-log-trial` | 소비하는 액터마다 `KafkaConsumer`를 하나씩 가지므로, 모든 액터가 일을 받으려면 토픽의 파티션 수가 액터 풀 크기(각각 10, 10, 5) 이상이어야 한다 |
+| 2 | Redis(localhost) | collector의 중복 판정에 사용한다 |
+| 3 | MySQL/MariaDB: `metro_istanbul`의 `SENSOR`, `STATION`, `SensorStatus`, `statusReport`, `ISTB1`의 `ISTB2` | 이 테이블들은 어느 프로그램도 생성하지 않는다. 통계 테이블은 analyzer가 생성한다 |
+| 4 | api-server(:9000) | collector는 센서-역 매핑이 없는 동안 모든 메시지를 버린다 |
+| 5 | collector-stations | 1, 2, 4가 필요하다 |
+| 6 | analyzer | 1, 3이 필요하다. 시작 시점에 collector에 의존하지 않는다 |
+| 7 | http-receiver(:8080) | 뒤 단계가 준비된 뒤에 센서 이벤트를 받도록 마지막에 시작한다 |
+
+analyzer README의 토픽 생성 명령은 `topic-analyzer-trial`을 파티션 5개, `topic-device-log-trial`을 파티션 3개로 만든다. 이 값으로는 `ConsumerActor` 10개 중 5개, `LogProcessActor` 5개 중 3개만 파티션을 배정받는다.
+
+입구에 보내는 시험 요청은 다음과 같다.
+
+```bash
+curl -X POST http://localhost:8080/EventReceiver -H 'Content-Type: application/json' -d '{"SSID":"2804","EVENTS":[{"MAC":"AA:BB:CC:DD:EE:FF","RSSI":-59,"DSSTATUS":1}],"version":"S200-S"}'
+```
+
+- 센서 ID(`SSID`)가 `SENSOR` 테이블에 있어야 한다. 없으면 collector가 메시지를 버린다.
+- 로그 경로: 센서 종별이 `P` 또는 `T`이면 약 5초 안에 `ISTB1.ISTB2`에 레코드가 들어간다.
+- 통계 경로: 같은 MAC을 같은 역의 `T` 센서와 `P` 센서가 5분 안에 각각 보고해야 한다. 두 번째 요청에서 `station_stats_hourly`가 증가한다.
+- 4.2절의 시간 보정 값이 서버 시간대와 맞지 않으면 로그 경로의 레코드가 모두 버려진다.
+
 ## 5. 이 프로젝트 상세: collector-stations
 
 collector는 센서 단위 묶음 메시지를 단말 단위 레코드로 바꾸고, 역 정보를 붙이고, 통계에 쓸 레코드만 골라 Kafka B로 보낸다. 상태는 Redis(중복 판정)와 메모리(센서-역 매핑, 30초 집계)에만 두며 DB는 사용하지 않는다.
@@ -175,6 +202,8 @@ collector는 센서 단위 묶음 메시지를 단말 단위 레코드로 바꾸
 | `db/DBDataSource.scala` | HikariCP 풀. 현재 초기화하지 않음 |
 
 ### 5.2 액터 구성
+
+![collector-stations 액터 구성](docs/images/actors-ko.svg)
 
 ```
 StationInfoUpdateActor (1) ◀── 10분마다 매핑 요청 ── ConsumerActor (×10)
@@ -251,3 +280,65 @@ java -Dconfig.file=collector.conf -cp target/scala-2.13/metrobus-collector-stati
 4. 오프셋은 자동 커밋이고 처리 실패 시 재시도가 없으므로, 전달 보장은 최대 한 번(at-most-once)에 가깝다.
 5. 액터 안에서 `poll(3000)`, Redis 호출, `Await.ready`(최대 30초)를 기본 디스패처에서 그대로 수행한다.
 6. `build.sbt`는 Scala 2.13.8인데 `akka-slf4j_2.12` 2.4.17을 고정 지정하고 있고, `mainClass`에 패키지 이름이 빠져 있다. 스크립트(`scripts/run-server.sh`)는 `metrobus-collector-actor.jar`를 참조하지만 `assemblyJarName`은 `metrobus-collector-stations.jar`이다.
+
+### 5.7 데이터 형식
+
+**입력**(`topic-wifi-data-trial`)은 `WifiRecordEx`로 디코딩한다. 모든 필드가 `Option`이므로 필드가 빠져도 디코딩은 실패하지 않으며, 빠진 값을 어떻게 처리할지는 코드가 필드마다 정한다.
+
+```scala
+case class DevProps(MAC: String, RSSI: Int, DSSTATUS: Int)
+case class WifiRecordEx(sensorID: Option[String], `type`: Option[String] = None, `datetime`: Option[String],
+                        events: Option[List[DevProps]], version: Option[String] = None)
+```
+
+**출력**(`topic-analyzer-trial`, `topic-device-log-trial` 공통)은 디바이스 하나당 `DeviceRecord` 하나이며 JSON으로 직렬화한다.
+
+| 필드 | 출처 | 예 |
+|---|---|---|
+| `sensorID` | 입력 메시지 | `"2804"` |
+| `sensorType` | api-server의 매핑 | `"P"`(플랫폼) 또는 `"T"`(게이트) |
+| `stationID` | api-server의 매핑 | `"28"` |
+| `stationName` | api-server의 매핑(선택) | `"Florya"` |
+| `deviceID` | `MAC` | MAC 주소 또는 그 해시 |
+| `power` | `RSSI` | `-59` |
+| `dsStatus` | `DSSTATUS` | `1` |
+| `datetime` | 입력 `datetime` + `adjust_sensor_time_delta`시간 | `"2018-09-03 11:43:45"` |
+
+**Redis 키** (모두 만료 시간이 있는 해시).
+
+| 키 | 기록 주체 | 만료 | 의미 |
+|---|---|---|---|
+| `gate##<stationID>#<deviceID>` | `DoubleRedisHandler` | 300초 | 그 역의 게이트 센서가 디바이스를 검지했다 |
+| `platform##<stationID>#<deviceID>` | `DoubleRedisHandler` | 300초 | 그 역의 플랫폼 센서가 디바이스를 검지했다 |
+| `p_count##<stationID>#<deviceID>` | `PassengerCounterRedisHandler` | 10초 | 디바이스를 이미 로그 경로로 넘겼다 |
+
+**메모리에 보관하는 매핑**(10분마다 갱신): `sensorID → (sensorType, stationID)`와 `stationID → stationName`. 둘 다 불변 `Map`이다.
+
+### 5.8 코드에 쓰인 함수형 프로그래밍
+
+데이터를 다루는 부분은 함수형으로 작성했고, 상태와 부수 효과는 명령형으로 남아 있되 액터 안에 가두었다.
+
+| 기법 | 위치 | 역할 |
+|---|---|---|
+| 불변 메시지(`case class` / `case object`) | `messages/Messages.scala` | 액터는 이 값만 주고받으므로, 변경 가능한 것이 액터 경계를 넘지 않는다 |
+| `null` 대신 `Option` | `WifiRecordEx`, `sensorToStationMap.get(sensorID)` | 빠진 필드나 모르는 센서는 값(`None`)이 되고, 코드는 패턴 매칭으로 반드시 처리해야 한다 |
+| 실패를 `Either`로 표현 | `decode[WifiRecordEx](body) match { case Right(..) / case Left(..) }` | JSON 디코딩 실패가 예외가 아니라 값이다 |
+| 패턴 매칭 | `receive`, 센서 종별·버전 분기 | 판단 하나에 `match` 하나. `Some((sensorType, stationId))`처럼 구조 분해도 함께 한다 |
+| 컬렉션 파이프라인 | `ConsumerActor`, `StationPassengerCounterActor` | 반복문 대신 `map`/`filter`로 레코드를 변환한다(아래) |
+| 불변 `Map`을 통째로 교체 | 센서-역 매핑 | 갱신은 참조를 바꾸는 것이므로, 읽는 쪽이 반쯤 갱신된 맵을 보는 일이 없다 |
+
+```scala
+// ConsumerActor: 묶음 메시지 하나 -> 디바이스 단위 레코드 목록
+devList.map(item => DeviceRecord(sensorID, sensorType, stationId, stationName,
+                                 item.MAC, item.RSSI, item.DSSTATUS, localDTStr))
+       .filter(_.isValid)
+
+// StationPassengerCounterActor: 시간 필터 -> Redis 중복 판정 -> 전송
+records.filter(isWithin30Minutes)
+       .filter(redisHandler.process(actorId, jedis, _))
+       .foreach(sendToAggregator)
+```
+
+두 번째 코드는 실제 코드를 줄여 쓴 것이며, 첫 번째 필터는 코드에서 인라인 함수로 되어 있다.
+
+함수형이 아닌 부분도 있다. 액터의 상태는 `var`로, `PassengerCountAggregateActor`에서는 변경 가능한 `HashMap`으로 보관한다. `DeviceRecord.isValid`는 `null`을 검사하고, Redis와 HTTP 호출은 액터 안에서 블로킹으로 실행된다. 이 변경 가능한 상태를 안전하게 지켜 주는 것이 액터 경계이다. 액터는 메시지를 한 번에 하나만 처리하기 때문이다.
