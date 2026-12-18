@@ -52,6 +52,7 @@ Scala로 작성한 세 프로그램에서는 책임 하나하나를 액터 클�
 - 빠진 필드나 모르는 센서는 `Option`으로, JSON 디코딩 실패는 `Either`로 표현하고, `null` 검사와 예외 대신 패턴 매칭으로 처리한다.
 - 묶음 메시지는 `map`과 `filter` 파이프라인으로 디바이스 단위 레코드가 되고, 로그 경로는 `filter` → `filter` → `foreach`의 연결이다.
 - 변경 가능한 상태(`var`, 집계 액터의 변경 가능한 `HashMap`)도 있지만 액터 안에만 있다.
+- 명령형으로 남은 부분은 Scala로 다시 개발하기 전, Java로 작성한 첫 버전의 레거시이다.
 
 상세와 코드는 [ARCHITECTURE-ko.md](ARCHITECTURE-ko.md) 5.8절에 있다.
 

@@ -52,6 +52,7 @@ This is the program with the most actor design in it. Five kinds of actors each 
 - A missing field or an unknown sensor is an `Option`, and a JSON decoding failure is an `Either`; both are handled by pattern matching instead of `null` checks and exceptions.
 - A batch message becomes per-device records through `map` and `filter` pipelines, and the log path is a chain of `filter` → `filter` → `foreach`.
 - Mutable state (`var`, a mutable `HashMap` in the aggregation actor) exists, but only inside actors.
+- The imperative parts are a legacy of the first version, which was written in Java before the project was developed again in Scala.
 
 Details and code are in [ARCHITECTURE.md](ARCHITECTURE.md), section 5.8.
 
