@@ -24,6 +24,19 @@ http-receiver ──▶ Kafka A (topic-wifi-data-trial) ──▶ collector-stat
 
 State is kept only in Redis and in memory. The database is not used.
 
+### All projects
+
+The system consists of the following four projects.
+
+| # | Project | Technology | Role | GitHub |
+|---|---|---|---|---|
+| 1 | http-receiver | Node.js · Express | Receives sensor events over HTTP and produces them to Kafka | [zorba1029/wifi-receiver-unisem](https://github.com/zorba1029/wifi-receiver-unisem) |
+| 2 | **collector-stations** (this project) | Scala · Akka · Redis | Splits, enriches and de-duplicates the records, then produces them to Kafka | [zorba1029/wifi-collector-unisem](https://github.com/zorba1029/wifi-collector-unisem) |
+| 3 | analyzer | Scala · Akka · Quartz | Computes visit and flow statistics and stores the results in the database | [zorba1029/wifi-analyzer-unisem](https://github.com/zorba1029/wifi-analyzer-unisem) |
+| 4 | api-server | Scala · Akka HTTP | Receives sensor status reports and serves the sensor-to-station mapping | [zorba1029/wifi-api-server-unisem](https://github.com/zorba1029/wifi-api-server-unisem) |
+
+Data flows through 1 → 2 → 3; 4 is a support server for sensor status reports and the mapping.
+
 ## Tech stack
 
 Scala 2.13.8, sbt 1.1.1, Akka 2.5.11, Akka HTTP 10.1.0 (client), kafka-clients 1.0.0, Jedis 2.9.0, circe 0.9.3, akka-quartz-scheduler, Logback.

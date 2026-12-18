@@ -24,6 +24,19 @@ http-receiver ──▶ Kafka A (topic-wifi-data-trial) ──▶ collector-stat
 
 상태는 Redis와 메모리에만 둔다. DB는 사용하지 않는다.
 
+### 전체 프로젝트 리스트
+
+이 시스템은 아래와 같이 4개의 프로젝트로 구성되어 있다.
+
+| 순서 | 프로젝트 | 기술 | 역할 | GitHub |
+|---|---|---|---|---|
+| 1 | http-receiver | Node.js · Express | 센서 이벤트를 HTTP로 수신하여 Kafka에 적재 | [zorba1029/wifi-receiver-unisem](https://github.com/zorba1029/wifi-receiver-unisem) |
+| 2 | **collector-stations** (이 프로젝트) | Scala · Akka · Redis | 레코드를 분해·보강·중복 제거하여 다시 Kafka에 적재 | [zorba1029/wifi-collector-unisem](https://github.com/zorba1029/wifi-collector-unisem) |
+| 3 | analyzer | Scala · Akka · Quartz | 방문·이동 통계를 계산하여 DB에 저장 | [zorba1029/wifi-analyzer-unisem](https://github.com/zorba1029/wifi-analyzer-unisem) |
+| 4 | api-server | Scala · Akka HTTP | 센서 상태 보고를 수신하고 센서-역 매핑을 제공 | [zorba1029/wifi-api-server-unisem](https://github.com/zorba1029/wifi-api-server-unisem) |
+
+데이터는 1 → 2 → 3 순서로 흐르며, 4는 센서 상태 보고와 매핑 제공을 맡는 지원 서버이다.
+
 ## 기술 스택
 
 Scala 2.13.8, sbt 1.1.1, Akka 2.5.11, Akka HTTP 10.1.0(클라이언트), kafka-clients 1.0.0, Jedis 2.9.0, circe 0.9.3, akka-quartz-scheduler, Logback.
